@@ -8,17 +8,18 @@
 
 unsigned char RS485_SEND_Buff[39]={0};  //free array that can be changed from 7 to other lengths
 unsigned char RS485_RxBuff[RS485_RX_BUFF_SIZE]={0};  //free array that can be changed to other lengths in usart.h
-uint32_t count_RS485_time;   //free use for RS485 time
+volatile uint32_t count_RS485_time;   //free use for RS485 time
 unsigned char CAN_SEND_Buff[8]={0};  //free array that can be changed from 8 to other lengths
 unsigned char Can_RxBuff[CAN_RX_BUFF_SIZE]={0};   //free array that can be changed to other lengths in can.h
 uint32_t count_CAN_time;   //free use for CAN time
 char RS485_RX_HMI_value;
 char CAN_RX_test_value;
-char HMI_Target_Floor;
+unsigned char HMI_Target_Floor;
 
  int main(void)
 
  {	   		
+    uint32_t slave_wait_started;
     Max_ACKdelay_time = 30000;  //30s Maximum Slave power-on time
 	 
     all_config(); 
@@ -43,6 +44,7 @@ char HMI_Target_Floor;
 	}
 			 
 	
+slave_wait_started = count_RS485_time;
 for(;;) {
 
 	
@@ -62,23 +64,23 @@ for(;;) {
 	  if(DOWN_UP_LED_flag == 1)     //if push down button, flash LED1
 	  {
 	    OUT_LED1 = 1;
-		 	OUT_LED2 = 0;
 	  }
 	  else if(DOWN_UP_LED_flag == 2)   //if push up button, flash LED2
 	  {
 	    OUT_LED1 = 1;
-		 	OUT_LED2 = 0;
 	  }
 		
 		
 		
 		if(Slave_Received_ACK_Successfully_flag == 1)    //if Master's sendback normal ACK
 		{
+		  OUT_LED2 = 0;
 		  Slave_Poweroff();
 		}
 		
 		else if(Slave_Received_ACK_Successfully_flag == 2)     //if Master's sendback ACK including alarm
 		{
+		  OUT_LED2 = 0;
 		  LED_flash_1s();
 		  LED_flash_1s();
 		  LED_flash_1s();
@@ -90,6 +92,15 @@ for(;;) {
 		  LED_flash_1s();
 		  LED_flash_1s();
       Slave_Poweroff();	
+		}
+		else if(DOWN_UP_LED_flag == 1 || DOWN_UP_LED_flag == 2)
+		{
+		  uint32_t elapsed = count_RS485_time - slave_wait_started;
+		  // TIM2 is approximately 1 ms; warn during the last 3 seconds.
+		  if(elapsed >= 27000 && elapsed < 30000)
+		    OUT_LED2 = ((elapsed - 27000) / 500) % 2 == 0;
+		  else
+		    OUT_LED2 = 0;
 		}
 		
 	}
@@ -122,28 +133,6 @@ for(;;) {
 //		}
     ///////////////////////////////////////use for debug
 	
-		
-						 	  if (HMI_Target_Floor <= 31) {
-                // 0-31
-                DOWN_land0_31 &= ~(1U << HMI_Target_Floor);
-							   UP_land0_31 &= ~(1U << HMI_Target_Floor);
-            }
-            else if (HMI_Target_Floor >= 32 && HMI_Target_Floor <= 63) {
-                // 32-63
-                DOWN_land32_63 &= ~(1U << (HMI_Target_Floor - 32));
-							   UP_land32_63 &= ~(1U << (HMI_Target_Floor - 32));
-            }
-            else if (HMI_Target_Floor >= 64 && HMI_Target_Floor <= 95) {
-                // 64-95
-                DOWN_land64_95 &= ~(1U << (HMI_Target_Floor - 64));
-							   UP_land64_95 &= ~(1U << (HMI_Target_Floor - 64));
-            }
-            else if (HMI_Target_Floor >= 96 && HMI_Target_Floor <= 127) {
-                // 96-127
-                DOWN_land96_127 &= ~(1U << (HMI_Target_Floor - 96));
-							   UP_land96_127 &= ~(1U << (HMI_Target_Floor - 96));
-            }	
-		
 		
 			
 
@@ -224,8 +213,20 @@ for(;;) {
 
 				  RS485_RX_HMI_value = RS485_USART2_ReceiveData[4];
 				  HMI_Target_Floor = RS485_USART2_ReceiveData[5];
+				  if (HMI_Target_Floor <= 31) {
+				    DOWN_land0_31 &= ~(1U << HMI_Target_Floor);
+				    UP_land0_31 &= ~(1U << HMI_Target_Floor);
+				  } else if (HMI_Target_Floor <= 63) {
+				    DOWN_land32_63 &= ~(1U << (HMI_Target_Floor - 32));
+				    UP_land32_63 &= ~(1U << (HMI_Target_Floor - 32));
+				  } else if (HMI_Target_Floor <= 95) {
+				    DOWN_land64_95 &= ~(1U << (HMI_Target_Floor - 64));
+				    UP_land64_95 &= ~(1U << (HMI_Target_Floor - 64));
+				  } else if (HMI_Target_Floor <= 127) {
+				    DOWN_land96_127 &= ~(1U << (HMI_Target_Floor - 96));
+				    UP_land96_127 &= ~(1U << (HMI_Target_Floor - 96));
+				  }
 				 
-//				 if(HMI_Target_Floor != 0)
 				 	  OUT_LED3 = ~OUT_LED3;     //After receiving the correct array, perform the desired action
 				 
 				 				 			 
