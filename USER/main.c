@@ -8,18 +8,20 @@
 
 unsigned char RS485_SEND_Buff[39]={0};  //free array that can be changed from 7 to other lengths
 unsigned char RS485_RxBuff[RS485_RX_BUFF_SIZE]={0};  //free array that can be changed to other lengths in usart.h
-volatile uint32_t count_RS485_time;   //free use for RS485 time
+uint32_t count_RS485_time;   //free use for RS485 time
 unsigned char CAN_SEND_Buff[8]={0};  //free array that can be changed from 8 to other lengths
 unsigned char Can_RxBuff[CAN_RX_BUFF_SIZE]={0};   //free array that can be changed to other lengths in can.h
 uint32_t count_CAN_time;   //free use for CAN time
 char RS485_RX_HMI_value;
 char CAN_RX_test_value;
-unsigned char HMI_Target_Floor;
+char HMI_Target_Floor;
+
+// Acloud driver 1.04 timeout counter, incremented by do_tim2().
+extern volatile uint32_t slave_sendwait_time;
 
  int main(void)
 
  {	   		
-    uint32_t slave_wait_started;
     Max_ACKdelay_time = 30000;  //30s Maximum Slave power-on time
 	 
     all_config(); 
@@ -44,7 +46,6 @@ unsigned char HMI_Target_Floor;
 	}
 			 
 	
-slave_wait_started = count_RS485_time;
 for(;;) {
 
 	
@@ -61,26 +62,33 @@ for(;;) {
 		 }  
 		
 		 
-	  if(DOWN_UP_LED_flag == 1)     //if push down button, flash LED1
+	  if(DOWN_UP_LED_flag == 1)     //if push down button, flash LED2
 	  {
-	    OUT_LED1 = 1;
+	    if(slave_sendwait_time < 27000)
+	    {
+	      OUT_LED1 = 0;
+		 	OUT_LED2 = 1;
+	    }
 	  }
 	  else if(DOWN_UP_LED_flag == 2)   //if push up button, flash LED2
 	  {
-	    OUT_LED1 = 1;
+	    if(slave_sendwait_time < 27000)
+	    {
+	      OUT_LED1 = 0;
+		 	OUT_LED2 = 1;
+	    }
 	  }
 		
 		
 		
 		if(Slave_Received_ACK_Successfully_flag == 1)    //if Master's sendback normal ACK
 		{
-		  OUT_LED2 = 0;
 		  Slave_Poweroff();
 		}
 		
 		else if(Slave_Received_ACK_Successfully_flag == 2)     //if Master's sendback ACK including alarm
 		{
-		  OUT_LED2 = 0;
+		  OUT_LED1 = 0;
 		  LED_flash_1s();
 		  LED_flash_1s();
 		  LED_flash_1s();
@@ -93,14 +101,16 @@ for(;;) {
 		  LED_flash_1s();
       Slave_Poweroff();	
 		}
-		else if(DOWN_UP_LED_flag == 1 || DOWN_UP_LED_flag == 2)
+		else
 		{
-		  uint32_t elapsed = count_RS485_time - slave_wait_started;
-		  // TIM2 is approximately 1 ms; warn during the last 3 seconds.
-		  if(elapsed >= 27000 && elapsed < 30000)
-		    OUT_LED2 = ((elapsed - 27000) / 500) % 2 == 0;
-		  else
-		    OUT_LED2 = 0;
+		  uint32_t elapsed = slave_sendwait_time;
+		  if(elapsed >= 30000)
+		  {
+		    OUT_LED1 = 0;
+		    Slave_Poweroff();
+		  }
+		  else if(elapsed < 27000)
+		    OUT_LED1 = 0;
 		}
 		
 	}
@@ -134,12 +144,34 @@ for(;;) {
     ///////////////////////////////////////use for debug
 	
 		
+						 	  if (HMI_Target_Floor <= 31) {
+                // 0-31
+                DOWN_land0_31 &= ~(1U << HMI_Target_Floor);
+							   UP_land0_31 &= ~(1U << HMI_Target_Floor);
+            }
+            else if (HMI_Target_Floor >= 32 && HMI_Target_Floor <= 63) {
+                // 32-63
+                DOWN_land32_63 &= ~(1U << (HMI_Target_Floor - 32));
+							   UP_land32_63 &= ~(1U << (HMI_Target_Floor - 32));
+            }
+            else if (HMI_Target_Floor >= 64 && HMI_Target_Floor <= 95) {
+                // 64-95
+                DOWN_land64_95 &= ~(1U << (HMI_Target_Floor - 64));
+							   UP_land64_95 &= ~(1U << (HMI_Target_Floor - 64));
+            }
+            else if (HMI_Target_Floor >= 96 && HMI_Target_Floor <= 127) {
+                // 96-127
+                DOWN_land96_127 &= ~(1U << (HMI_Target_Floor - 96));
+							   UP_land96_127 &= ~(1U << (HMI_Target_Floor - 96));
+            }	
+		
+		
 			
 
 	
 	//-------RS485-------********************************************************************free use: Example		
 
-    if(count_RS485_time >= 100)	    //Communicate with the screen every 0.5 seconds.
+    if(count_RS485_time >= 500)	    //Communicate with the screen every 0.5 seconds.
 		{
 	  RS485_SEND_Buff[0] = 0x02;
 	  RS485_SEND_Buff[1] = 0x31;
@@ -181,6 +213,7 @@ for(;;) {
 		RS485_SEND_Buff[25] = (UP_land32_63 >> 8) & 0xFF;
 		RS485_SEND_Buff[26] = (UP_land32_63 >> 16) & 0xFF;
 		RS485_SEND_Buff[27] = (UP_land32_63 >> 24) & 0xFF;
+
 		// RS485_SEND_Buff[28-31]: UP_land64_95 
 		RS485_SEND_Buff[28] = (UP_land64_95 >> 0) & 0xFF;
 		RS485_SEND_Buff[29] = (UP_land64_95 >> 8) & 0xFF;
@@ -213,20 +246,8 @@ for(;;) {
 
 				  RS485_RX_HMI_value = RS485_USART2_ReceiveData[4];
 				  HMI_Target_Floor = RS485_USART2_ReceiveData[5];
-				  if (HMI_Target_Floor <= 31) {
-				    DOWN_land0_31 &= ~(1U << HMI_Target_Floor);
-				    UP_land0_31 &= ~(1U << HMI_Target_Floor);
-				  } else if (HMI_Target_Floor <= 63) {
-				    DOWN_land32_63 &= ~(1U << (HMI_Target_Floor - 32));
-				    UP_land32_63 &= ~(1U << (HMI_Target_Floor - 32));
-				  } else if (HMI_Target_Floor <= 95) {
-				    DOWN_land64_95 &= ~(1U << (HMI_Target_Floor - 64));
-				    UP_land64_95 &= ~(1U << (HMI_Target_Floor - 64));
-				  } else if (HMI_Target_Floor <= 127) {
-				    DOWN_land96_127 &= ~(1U << (HMI_Target_Floor - 96));
-				    UP_land96_127 &= ~(1U << (HMI_Target_Floor - 96));
-				  }
 				 
+//				 if(HMI_Target_Floor != 0)
 				 	  OUT_LED3 = ~OUT_LED3;     //After receiving the correct array, perform the desired action
 				 
 				 				 			 
@@ -290,6 +311,19 @@ void TIM2_IRQHandler(void)
 	    if ( TIM_GetITStatus(TIM2 , TIM_IT_Update) != RESET ) {
         TIM_ClearITPendingBit(TIM2 , TIM_FLAG_Update);
               do_tim2();
+
+              // Keep flashing while all_run() is blocked in a retry delay.
+              if(mode_SM == 1 && Slave_Received_ACK_Successfully_flag == 0)
+              {
+                uint32_t elapsed = slave_sendwait_time;
+                if(elapsed >= 27000 && elapsed < 30000)
+                {
+                  OUT_LED2 = 0;
+                  OUT_LED1 = ((elapsed - 27000) / 500) % 2 == 0;
+                }
+                else if(elapsed == 30000)
+                  OUT_LED1 = 0;
+              }
 				
 				      count_RS485_time++;    //free use for RS485 time
 //				      count_CAN_time++;    //free use for CAN time
